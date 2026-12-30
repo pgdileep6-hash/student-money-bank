@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Student Money Bank</title>
+  <style>
+    :root { color-scheme: light; --bg:#eef4f0; --card:#fff; --ink:#14281f; --brand:#146c4b; --line:#cddbd2; --danger:#a8322a; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,sans-serif; }
+    main { max-width:620px; margin:auto; padding:16px; }
+    h1 { margin:0 0 16px; font-size:24px; }
+    h2 { font-size:18px; margin:20px 0 8px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin:10px 0; }
+    .row { display:flex; gap:8px; margin:8px 0; }
+    input, select, button { min-width:0; font:inherit; border:1px solid var(--line); border-radius:8px; padding:10px; }
+    input, select { flex:1; background:var(--card); color:var(--ink); }
+    button { cursor:pointer; background:var(--card); color:var(--ink); }
+    button.primary { background:var(--brand); color:white; border-color:var(--brand); font-weight:700; }
+    button.danger { color:var(--danger); }
+    .total { font-size:30px; font-weight:800; border-bottom:3px double var(--brand); margin:8px 0 16px; }
+    ul { list-style:none; margin:0; padding:0; }
+    li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 4px; border-bottom:1px solid var(--line); }
+    li button { border:0; width:100%; display:flex; justify-content:space-between; background:transparent; }
+    .muted { color:#607267; font-size:14px; }
+    .amount { font-weight:800; }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Student Money Bank</h1>
+    <section id="home">
+      <div class="card">
+        <div class="muted">Total held for students</div>
+        <div class="total" id="total">0</div>
+      </div>
+      <div class="card">
+        <h2>Add students</h2>
+        <div class="row"><input id="names" placeholder="Names, one per line"></div>
+        <button class="primary" id="add">Add students</button>
+      </div>
+      <h2>Students</h2>
+      <ul id="students"></ul>
+    </section>
+    <section id="student" hidden>
+      <button id="back">All students</button>
+      <h2 id="name"></h2>
+      <div class="total" id="balance"></div>
+      <div class="card">
+        <div class="row"><input id="amount" type="number" min="0.01" step="0.01" placeholder="Amount"></div>
+        <div class="row"><input id="note" placeholder="Note"></div>
+        <div class="row">
+          <button class="primary" id="deposit">Add money</button>
+          <button class="danger" id="withdraw">Take out money</button>
+        </div>
+      </div>
+      <h2>History</h2>
+      <ul id="history"></ul>
+    </section>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    let data = JSON.parse(localStorage.getItem("student-money-bank") || '{"students":[],"next":1}');
+    let selected = null;
+    const save = () => localStorage.setItem("student-money-bank", JSON.stringify(data));
+    const money = value => new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"}).format(value);
+    const balance = s => s.transactions.reduce((sum,t) => sum + t.amount, 0);
+
+    function render() {
+      const total = data.students.reduce((sum,s) => sum + balance(s), 0);
+      $("total").textContent = money(total);
+      $("students").replaceChildren();
+      data.students.forEach(s => {
+        const li = document.createElement("li");
+        const button = document.createElement("button");
+        button.innerHTML = "<span></span><span class=\"amount\"></span>";
+        button.children[0].textContent = s.name;
+        button.children[1].textContent = money(balance(s));
+        button.onclick = () => openStudent(s.id);
+        li.append(button);
+        $("students").append(li);
+      });
+      if (data.students.length === 0) {
+        const li = document.createElement("li");
+        li.textContent = "No students yet.";
+        li.className = "muted";
+        $("students").append(li);
+      }
+    }
+
+    function openStudent(id) {
+      selected = id;
+      const s = data.students.find(x => x.id === id);
+      $("home").hidden = true;
+      $("student").hidden = false;
+      $("name").textContent = s.name;
+      $("balance").textContent = money(balance(s));
+      $("history").replaceChildren();
+      [...s.transactions].reverse().forEach(t => {
+        const li = document.createElement("li");
+        li.innerHTML = "<span></span><span class=\"amount\"></span>";
+        li.children[0].textContent = t.note || (t.amount >= 0 ? "Money added" : "Money taken out");
+        li.children[1].textContent = (t.amount >= 0 ? "+" : "") + money(t.amount);
+        $("history").append(li);
+      });
+    }
+
+    $("add").onclick = () => {
+      const names = $("names").value.split("\n").map(n => n.trim()).filter(Boolean);
+      names.forEach(name => data.students.push({id:String(data.next++),name,transactions:[]}));
+      $("names").value = "";
+      save();
+      render();
+    };
+
+    function transact(amount) {
+      if (!selected) return;
+      const value = Math.round(Number($("amount").value) * 100) / 100;
+      if (!(value > 0)) return;
+      const s = data.students.find(x => x.id === selected);
+      s.transactions.push({amount:amount * value,note:$("note").value.trim(),date:Date.now()});
+      $("amount").value = "";
+      $("note").value = "";
+      save();
+      openStudent(selected);
+      render();
+    }
+
+    $("deposit").onclick = () => transact(1);
+    $("withdraw").onclick = () => transact(-1);
+    $("back").onclick = () => {
+      selected = null;
+      $("student").hidden = true;
+      $("home").hidden = false;
+    };
+    render();
+  </script>
+</body>
+</html>
